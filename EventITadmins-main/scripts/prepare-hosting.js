@@ -3,7 +3,6 @@ const path = require("node:path");
 
 const projectRoot = path.resolve(__dirname, "..");
 const publicRoot = path.join(projectRoot, "pages-public");
-const FIREBASE_PROJECT_ID = "eventitadmins-87e10";
 const publicFiles = [
     "html/home/index.html",
     "html/home/main.html",
@@ -65,7 +64,12 @@ const rootEntry = [
 ].join("\n");
 
 function createFirebaseConfigModule() {
-    const required = ["FIREBASE_API_KEY", "FIREBASE_AUTH_DOMAIN", "FIREBASE_APP_ID"];
+    const required = [
+        "FIREBASE_API_KEY",
+        "FIREBASE_AUTH_DOMAIN",
+        "FIREBASE_PROJECT_ID",
+        "FIREBASE_APP_ID"
+    ];
     const values = Object.fromEntries(required.map(name => [name, process.env[name]?.trim() || ""]));
     const missing = required.filter(name => !values[name]);
 
@@ -73,13 +77,13 @@ function createFirebaseConfigModule() {
         return "export const firebaseConfig = null;\n";
     }
     if (missing.length) {
-        throw new Error(`Missing Firebase Actions variables: ${missing.join(", ")}`);
+        throw new Error(`Missing Firebase Actions secrets: ${missing.join(", ")}`);
     }
 
     const config = {
         apiKey: values.FIREBASE_API_KEY,
         authDomain: values.FIREBASE_AUTH_DOMAIN,
-        projectId: FIREBASE_PROJECT_ID,
+        projectId: values.FIREBASE_PROJECT_ID,
         appId: values.FIREBASE_APP_ID
     };
     return `export const firebaseConfig = Object.freeze(${JSON.stringify(config)});\n`;

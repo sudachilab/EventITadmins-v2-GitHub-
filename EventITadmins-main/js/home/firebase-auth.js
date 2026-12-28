@@ -39,7 +39,7 @@ async function loadFirebase() {
             if (!config || !config.projectId || !config.apiKey) {
                 const message = useEmulators
                     ? "Firebase Emulatorのアプリ設定が正しくありません。"
-                    : "Firebase Web設定がありません。GitHub Actions Variablesを設定してください。";
+                    : "Firebase Web設定がありません。GitHub Actions Secretsを設定してください。";
                 throw new Error(message);
             }
 
