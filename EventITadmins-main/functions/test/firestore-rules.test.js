@@ -1,11 +1,16 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
 const emulatorAvailable = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+const firestoreEmulatorAddress = process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8080";
+const firestoreEmulatorSeparator = firestoreEmulatorAddress.lastIndexOf(":");
+const firestoreEmulatorHost = firestoreEmulatorAddress.slice(0, firestoreEmulatorSeparator);
+const firestoreEmulatorPort = Number(firestoreEmulatorAddress.slice(firestoreEmulatorSeparator + 1));
 
 test("Firestore rules protect QR issuance and registration state", {
     skip: !emulatorAvailable
@@ -29,17 +34,17 @@ test("Firestore rules protect QR issuance and registration state", {
         writeBatch
     } = require("firebase/firestore");
 
+    const projectId = `demo-eventitadmins-rules-${crypto.randomUUID()}`;
     const environment = await initializeTestEnvironment({
-        projectId: "demo-eventitadmins",
+        projectId,
         firestore: {
-            host: "127.0.0.1",
-            port: 8080,
+            host: firestoreEmulatorHost,
+            port: firestoreEmulatorPort,
             rules: fs.readFileSync(path.resolve(__dirname, "../../firestore.rules"), "utf8")
         }
     });
 
     try {
-        await environment.clearFirestore();
         const expiry = Timestamp.fromDate(new Date("2035-01-01T00:00:00.000Z"));
         const email = "admin@example.test";
 
@@ -594,6 +599,10 @@ test("Firestore rules protect QR issuance and registration state", {
             }));
         });
     } finally {
-        await environment.cleanup();
+        try {
+            await environment.clearFirestore();
+        } finally {
+            await environment.cleanup();
+        }
     }
 });

@@ -56,7 +56,7 @@ async function loadFirebase() {
                 firestoreSdk.connectFirestoreEmulator(db, "127.0.0.1", 8080);
             }
             await authSdk.setPersistence(auth, authSdk.browserSessionPersistence);
-            return { app, auth, authSdk, firestoreSdk, db };
+            return { app, auth, authSdk, firestoreSdk, db, useEmulators };
         })();
     }
     return firebasePromise;
@@ -109,6 +109,27 @@ export async function getAdminFirestore() {
         throw new Error("有効な管理者として登録されていません。管理者へ確認してください。");
     }
     return { ...context, user };
+}
+
+export async function getEmulatorAdminIdToken() {
+    const localHosts = new Set(["localhost", "127.0.0.1"]);
+    const emulatorRequested = new URLSearchParams(location.search).get("emulator") === "1";
+    if (
+        !localHosts.has(location.hostname)
+        || (!emulatorRequested && sessionStorage.getItem(EMULATOR_SESSION_KEY) !== "1")
+    ) {
+        throw new Error("JSON登録はローカルFirebase Emulatorでのみ実行できます。");
+    }
+
+    const context = await loadFirebase();
+    if (!context.useEmulators) {
+        throw new Error("Firebase Emulatorへの接続を確認できません。");
+    }
+    const user = await waitForUser(context.auth, context.authSdk);
+    if (!await verifyAdmin(user, context.db, context.firestoreSdk)) {
+        throw new Error("有効な管理者として登録されていません。");
+    }
+    return user.getIdToken();
 }
 
 export async function signInAndVerify() {

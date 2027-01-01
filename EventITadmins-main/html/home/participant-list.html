@@ -38,6 +38,23 @@
                 </div>
                 <p class="admin-notice">表示対象はEventITadmins側に同期済みの参加者です。同期を有効にするには、EventIT本体の participants / creator_auth を読み取れる既存API、または現行Firestore RulesによるGoogleログインユーザーの読み取り許可が必要です。EventIT本体の設定・Rulesは変更せず、許可経路を確認できるまで接続しません。Security Rulesの制限により、割当は一度に最大10名です。</p>
             </section>
+            <section class="admin-card" aria-labelledby="participant-import-heading">
+                <h2 id="participant-import-heading">参加者JSONインポート</h2>
+                <p>プレビュー後、ローカルFirebase Emulatorに新規登録できます。既存文書は更新・削除しません。本番環境からの登録はできません。</p>
+                <div class="admin-actions">
+                    <button class="admin-button admin-button-secondary" id="participant-import-select" type="button">
+                        JSONファイルを選択してプレビュー
+                    </button>
+                    <button class="admin-button" id="participant-import-register" type="button" disabled>
+                        Emulatorへ新規登録
+                    </button>
+                    <input id="participant-import-file" type="file" accept=".json,application/json" hidden>
+                </div>
+                <p id="participant-import-status" class="admin-notice admin-top-gap" role="status" aria-live="polite">
+                    JSONファイルはGitHubへ登録せず、ローカルで安全に取り扱ってください。
+                </p>
+                <div id="participant-import-results" hidden></div>
+            </section>
             <div class="admin-table-wrap admin-top-gap">
                 <table class="admin-table">
                     <thead>
@@ -53,6 +70,7 @@
     </main>
     <script src="../../js/home/module/headermodule/headermodule.js"></script>
     <script src="../../js/home/api-client.js"></script>
-    <script src="../../js/home/participants.js"></script>
+    <script src="../../js/home/participants.js?version=__PARTICIPANTS_VERSION__"></script>
+    <script type="module" src="../../js/home/participant-import.mjs?version=__PARTICIPANT_IMPORT_VERSION__"></script>
 </body>
 </html>

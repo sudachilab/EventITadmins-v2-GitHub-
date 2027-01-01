@@ -38,7 +38,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (selector.value) params.set("card_id", selector.value);
             if (query.value.trim()) params.set("q", query.value.trim());
             const result = await window.eventITAdminApi.get(`/api/admin/participants?${params}`);
-            if (generation !== requestGeneration) return;
+            if (generation !== requestGeneration) return true;
             result.participants.forEach(participant => {
                 const row = document.createElement("tr");
                 const checkboxCell = document.createElement("td");
@@ -71,12 +71,16 @@ document.addEventListener("DOMContentLoaded", () => {
                 rows.append(row);
             }
             status.textContent = `${result.participants.length}名の参加者を表示しています。`;
+            return true;
         } catch (error) {
             if (generation === requestGeneration) {
                 showError(error, "参加者を読み込めませんでした。");
             }
+            return generation !== requestGeneration;
         }
     }
+
+    window.eventITAdminRefreshParticipants = loadParticipants;
 
     assignButton.addEventListener("click", async () => {
         if (!selector.value) {

@@ -8,6 +8,7 @@ const { onRequest } = require("firebase-functions/v2/https");
 const { defineString } = require("firebase-functions/params");
 const QRCode = require("qrcode");
 const { createAdminVerifier } = require("./admin-auth");
+const { syncParticipantRecords } = require("./participant-sync");
 const { handleQrRoute } = require("./qr-routes");
 const {
     ApiError,
@@ -460,88 +461,6 @@ async function removeCardParticipant(cardId, participantId, body) {
     return { deleted: true };
 }
 
-function validateSource(participants, creatorAuth) {
-    const issues = [];
-    const recordKey = record => sha256(record.ref.path).slice(0, 16);
-    const participantRequired = [
-        "creatorName", "Xusername", "age", "prefecture", "authCode",
-        "message", "privacyAgree", "privacyAgreed", "createdAt", "name", "question"
-    ];
-    const nullable = new Set(["Xusername", "age", "prefecture", "message", "question"]);
-
-    for (const snapshot of participants) {
-        const data = snapshot.data();
-        for (const field of participantRequired) {
-            if (!(field in data)) {
-                issues.push({ record: recordKey(snapshot), field, code: "missing_field" });
-                continue;
-            }
-            const value = data[field];
-            if (value === null && nullable.has(field)) {
-                continue;
-            }
-            if (["creatorName", "authCode", "name"].includes(field) && typeof value !== "string") {
-                issues.push({ record: recordKey(snapshot), field, code: "invalid_type" });
-            }
-            if (field === "createdAt" && !(value instanceof Timestamp)) {
-                issues.push({ record: recordKey(snapshot), field, code: "invalid_type" });
-            }
-            if (["privacyAgree", "privacyAgreed"].includes(field) && typeof value !== "boolean") {
-                issues.push({ record: recordKey(snapshot), field, code: "invalid_type" });
-            }
-            if (nullable.has(field) && value !== null && value !== undefined) {
-                const validAge = field === "age"
-                    && (typeof value === "string" || (typeof value === "number" && Number.isFinite(value)));
-                if (!validAge && typeof value !== "string") {
-                    issues.push({ record: recordKey(snapshot), field, code: "invalid_type" });
-                }
-            }
-        }
-    }
-
-    const creatorByCode = new Map();
-    for (const snapshot of creatorAuth) {
-        const data = snapshot.data();
-        const code = data.authCode;
-        if (
-            typeof code !== "string"
-            || typeof data.creatorName !== "string"
-            || !(data.expiresAt instanceof Timestamp)
-            || typeof data.used !== "boolean"
-        ) {
-            issues.push({ record: recordKey(snapshot), field: null, code: "invalid_creator_auth_record" });
-            continue;
-        }
-        const key = sha256(code);
-        if (creatorByCode.has(key)) {
-            issues.push({ record: recordKey(snapshot), field: "authCode", code: "duplicate_creator_auth_code" });
-        } else {
-            creatorByCode.set(key, snapshot);
-        }
-    }
-
-    for (const snapshot of participants) {
-        const data = snapshot.data();
-        const key = typeof data.authCode === "string" ? sha256(data.authCode) : "";
-        const matches = creatorByCode.has(key) ? [creatorByCode.get(key)] : [];
-        if (!matches.length) {
-            issues.push({ record: recordKey(snapshot), field: "authCode", code: "creator_auth_not_found" });
-            continue;
-        }
-        if (matches[0].get("expiresAt").toDate() <= new Date()) {
-            issues.push({ record: recordKey(snapshot), field: "expiresAt", code: "creator_auth_expired" });
-        }
-        if (matches[0].get("used") !== true) {
-            issues.push({ record: recordKey(snapshot), field: "authCode", code: "creator_auth_not_used" });
-        }
-    }
-
-    if (issues.length) {
-        throw new ApiError(422, "EventIT Firestoreデータに確認が必要な項目があります。", issues);
-    }
-    return { creatorByCode, issues };
-}
-
 async function syncParticipants() {
     let sourceParticipants;
     let sourceCreatorAuth;
@@ -553,60 +472,11 @@ async function syncParticipants() {
     } catch {
         throw new ApiError(503, "EventIT Firestoreの読み取りに失敗しました。");
     }
-    validateSource(sourceParticipants.docs, sourceCreatorAuth.docs);
-    const syncedAt = Timestamp.now();
-    const writes = [];
-
-    for (const snapshot of sourceCreatorAuth.docs) {
-        const data = snapshot.data();
-        const authCodeHash = sha256(data.authCode);
-        writes.push({
-            ref: db.collection("creator_auth").doc(authCodeHash),
-            data: {
-                authCodeHash,
-                creatorName: data.creatorName,
-                expiresAt: data.expiresAt,
-                used: data.used,
-                sourceDocumentHash: sha256(snapshot.ref.path),
-                syncedAt
-            }
-        });
-    }
-    for (const snapshot of sourceParticipants.docs) {
-        const data = snapshot.data();
-        const id = sha256(snapshot.ref.path);
-        writes.push({
-            ref: participantRef(id),
-            data: {
-                sourceDocumentHash: id,
-                creatorName: data.creatorName,
-                Xusername: data.Xusername,
-                age: data.age,
-                prefecture: data.prefecture,
-                authCodeHash: sha256(data.authCode),
-                message: data.message,
-                privacyAgree: data.privacyAgree,
-                privacyAgreed: data.privacyAgreed,
-                createdAt: data.createdAt,
-                name: data.name,
-                question: data.question,
-                syncedAt
-            }
-        });
-    }
-
-    for (let offset = 0; offset < writes.length; offset += 400) {
-        const batch = db.batch();
-        for (const write of writes.slice(offset, offset + 400)) {
-            batch.set(write.ref, write.data, { merge: true });
-        }
-        await batch.commit();
-    }
-    return {
-        participants_synced: sourceParticipants.size,
-        creator_auth_synced: sourceCreatorAuth.size,
-        synced_at: syncedAt.toDate().toISOString()
-    };
+    return syncParticipantRecords({
+        participants: sourceParticipants.docs,
+        creatorAuth: sourceCreatorAuth.docs,
+        targetDb: db
+    });
 }
 
 async function dashboard(cardId) {
