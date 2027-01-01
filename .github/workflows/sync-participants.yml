@@ -1,3 +1,4 @@
+
 name: Sync EventIT Participants
 
 on:
@@ -32,37 +33,46 @@ jobs:
     if: >-
       github.repository == 'sudachilab/EventITadmins-v2-GitHub-' &&
       github.ref == 'refs/heads/main' &&
-      (inputs.confirm_run == 'true') &&
+      inputs.confirm_run == 'true' &&
       (inputs.mode == 'dry-run' || (inputs.mode == 'sync' && vars.PARTICIPANT_SYNC_ENABLED == 'true'))
 
     runs-on: ubuntu-latest
     timeout-minutes: 10
+
     environment:
       name: eventit-participant-sync
+
     permissions:
       contents: read
       id-token: write
+
     env:
       PARTICIPANT_SYNC_ENABLED: ${{ vars.PARTICIPANT_SYNC_ENABLED }}
-      EVENTIT_SOURCE_PROJECT_ID: ${{ vars.EVENTIT_SOURCE_PROJECT_ID }}
-      EVENTITADMINS_PROJECT_ID: ${{ vars.EVENTITADMINS_PROJECT_ID }}
+      EVENTIT_SOURCE_PROJECT_ID: ${{ secrets.EVENTIT_SOURCE_PROJECT_ID }}
+      EVENTITADMINS_PROJECT_ID: ${{ secrets.EVENTITADMINS_PROJECT_ID }}
+
     steps:
       - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
+
       - name: Install sync dependencies
         run: npm ci --omit=dev --prefix EventITadmins-main/functions
+
       - name: Authenticate to Google Cloud with WIF
         uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
         with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SYNC_SERVICE_ACCOUNT }}
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SYNC_SERVICE_ACCOUNT }}
+
       - name: Run read-only dry-run
         if: inputs.mode == 'dry-run'
         run: node EventITadmins-main/functions/scripts/sync-eventit-participants.js --dry-run
+
       - name: Create missing documents
         if: inputs.mode == 'sync'
         run: node EventITadmins-main/functions/scripts/sync-eventit-participants.js
