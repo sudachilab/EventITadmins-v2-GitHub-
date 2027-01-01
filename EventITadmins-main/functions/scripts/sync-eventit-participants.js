@@ -1,3 +1,4 @@
+
 "use strict";
 
 const { initializeApp, deleteApp } = require("firebase-admin/app");
@@ -18,41 +19,84 @@ function assertExecutionIsAuthorized({ dryRun, env = process.env }) {
     ) {
         throw new Error("Execution is not authorized.");
     }
+
     if (
         env.EVENTIT_SOURCE_PROJECT_ID !== EXPECTED_SOURCE_PROJECT
         || env.EVENTITADMINS_PROJECT_ID !== EXPECTED_TARGET_PROJECT
     ) {
         throw new Error("Project configuration is not authorized.");
     }
+
     if (env.FIRESTORE_EMULATOR_HOST) {
         throw new Error("Production synchronization must not use an emulator endpoint.");
     }
 }
 
+function logSafeError(error, stage) {
+    const safeCode =
+        typeof error?.code === "string"
+            && /^[A-Z0-9_]+$/.test(error.code)
+            ? error.code
+            : "UNKNOWN";
+
+    const safeName =
+        typeof error?.name === "string"
+            && /^[A-Za-z0-9_]+$/.test(error.name)
+            ? error.name
+            : "Error";
+
+    console.error(JSON.stringify({
+        status: "failed",
+        stage,
+        error_name: safeName,
+        error_code: safeCode
+    }));
+}
+
 async function main({ dryRun }) {
-    assertExecutionIsAuthorized({ dryRun });
-    const sourceApp = initializeApp(
-        { projectId: EXPECTED_SOURCE_PROJECT },
-        "eventit-source-sync"
-    );
-    const targetApp = initializeApp(
-        { projectId: EXPECTED_TARGET_PROJECT },
-        "eventitadmins-sync"
-    );
+    let sourceApp;
+    let targetApp;
+    let stage = "authorization";
 
     try {
+        assertExecutionIsAuthorized({ dryRun });
+
+        stage = "initialize_firebase";
+
+        sourceApp = initializeApp(
+            { projectId: EXPECTED_SOURCE_PROJECT },
+            "eventit-source-sync"
+        );
+
+        targetApp = initializeApp(
+            { projectId: EXPECTED_TARGET_PROJECT },
+            "eventitadmins-sync"
+        );
+
         const sourceDb = getFirestore(sourceApp);
         const targetDb = getFirestore(targetApp);
-        const [sourceParticipants, sourceCreatorAuth] = await Promise.all([
-            sourceDb.collection("participants").get(),
-            sourceDb.collection("creator_auth").get()
-        ]);
+
+        stage = "read_source_participants";
+
+        const sourceParticipants = await sourceDb
+            .collection("participants")
+            .get();
+
+        stage = "read_source_creator_auth";
+
+        const sourceCreatorAuth = await sourceDb
+            .collection("creator_auth")
+            .get();
+
+        stage = "validate_and_sync_records";
+
         const result = await syncParticipantRecords({
             participants: sourceParticipants.docs,
             creatorAuth: sourceCreatorAuth.docs,
             targetDb,
             dryRun
         });
+
         console.log(JSON.stringify({
             status: dryRun ? "dry_run" : "ok",
             participants_created: result.participants_created,
@@ -63,23 +107,46 @@ async function main({ dryRun }) {
             creator_auth_would_create: result.creator_auth_would_create,
             synced_at: result.synced_at
         }));
+
+    } catch (error) {
+        logSafeError(error, stage);
+        throw new Error("Participant synchronization failed.");
     } finally {
-        await Promise.all([deleteApp(sourceApp), deleteApp(targetApp)]);
+        const apps = [sourceApp, targetApp].filter(Boolean);
+
+        await Promise.all(
+            apps.map(async (app) => {
+                try {
+                    await deleteApp(app);
+                } catch {
+                    console.error(JSON.stringify({
+                        status: "cleanup_warning",
+                        stage: "delete_firebase_app"
+                    }));
+                }
+            })
+        );
     }
 }
 
 if (require.main === module) {
     const args = process.argv.slice(2);
     const dryRun = args.length === 1 && args[0] === "--dry-run";
+
     if (args.length > 0 && !dryRun) {
-        console.error("Participant sync failed; details suppressed to protect source data.");
+        console.error(JSON.stringify({
+            status: "failed",
+            stage: "argument_validation"
+        }));
         process.exitCode = 1;
     } else {
         main({ dryRun }).catch(() => {
-            console.error("Participant sync failed; details suppressed to protect source data.");
             process.exitCode = 1;
         });
     }
 }
 
-module.exports = { assertExecutionIsAuthorized };
+module.exports = {
+    assertExecutionIsAuthorized,
+    logSafeError
+};
