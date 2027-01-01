@@ -33,23 +33,50 @@ function assertExecutionIsAuthorized({ dryRun, env = process.env }) {
 }
 
 function logSafeError(error, stage) {
-    const safeCode =
-        typeof error?.code === "string"
-            && /^[A-Z0-9_]+$/.test(error.code)
-            ? error.code
-            : "UNKNOWN";
-
     const safeName =
         typeof error?.name === "string"
             && /^[A-Za-z0-9_]+$/.test(error.name)
             ? error.name
             : "Error";
 
+    const safeCode =
+        typeof error?.code === "string"
+            && /^[A-Z0-9_]+$/.test(error.code)
+            ? error.code
+            : "UNKNOWN";
+
+    const safeStatusCode =
+        Number.isInteger(error?.statusCode)
+            ? error.statusCode
+            : null;
+
+    const safeIssues = Array.isArray(error?.issues)
+        ? error.issues.slice(0, 100).map(issue => ({
+            record:
+                typeof issue?.record === "string"
+                    && /^[a-f0-9]{16}$/.test(issue.record)
+                    ? issue.record
+                    : null,
+            field:
+                typeof issue?.field === "string"
+                    && /^[A-Za-z0-9_]+$/.test(issue.field)
+                    ? issue.field
+                    : null,
+            code:
+                typeof issue?.code === "string"
+                    && /^[A-Za-z0-9_]+$/.test(issue.code)
+                    ? issue.code
+                    : "UNKNOWN"
+        }))
+        : [];
+
     console.error(JSON.stringify({
         status: "failed",
         stage,
         error_name: safeName,
-        error_code: safeCode
+        error_code: safeCode,
+        status_code: safeStatusCode,
+        issues: safeIssues
     }));
 }
 
@@ -115,7 +142,7 @@ async function main({ dryRun }) {
         const apps = [sourceApp, targetApp].filter(Boolean);
 
         await Promise.all(
-            apps.map(async (app) => {
+            apps.map(async app => {
                 try {
                     await deleteApp(app);
                 } catch {
