@@ -15,10 +15,10 @@ on:
         description: "Confirm that this run is approved."
         required: true
         type: choice
-        default: no
+        default: "false"
         options:
-          - no
-          - yes
+          - "false"
+          - "true"
 
 permissions:
   contents: read
@@ -32,8 +32,9 @@ jobs:
     if: >-
       github.repository == 'sudachilab/EventITadmins-v2-GitHub-' &&
       github.ref == 'refs/heads/main' &&
-      inputs.confirm_run == 'yes' &&
+      (inputs.confirm_run == 'true') &&
       (inputs.mode == 'dry-run' || (inputs.mode == 'sync' && vars.PARTICIPANT_SYNC_ENABLED == 'true'))
+
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
